@@ -23,6 +23,7 @@ import {
   isConfirmationText,
   isConfirmationUrl,
 } from './adapters.js';
+import { answerScreeningQuestion } from './questions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -399,6 +400,7 @@ async function attemptAutoApply(job) {
     result.coverLetterPath = mats.coverLetter?.path || '';
 
     const filled = await fillApplicationForm(page, mats.cv.text, mats.coverLetter?.text || '', adapter);
+    await fillCustomQuestions(page, job);
     await uploadPdfToForm(page, mats.pdfPath, adapter);
 
     if (filled) {
@@ -519,6 +521,55 @@ async function fillApplicationForm(page, cvText, coverLetterText, adapter) {
   }
 
   return filled > 0;
+}
+
+async function fillCustomQuestions(page, job) {
+  const profile = getProfile();
+  const candidates = await page.$$('input[type="text"], input[type="url"], input[type="number"], textarea');
+  let answered = 0;
+
+  for (const el of candidates) {
+    if (answered >= 10) break;
+    try {
+      const meta = await page.evaluate(node => {
+        if (!node || node.disabled || node.readOnly) return null;
+        if ((node.value || '').trim().length > 0) return null;
+        const rect = node.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return null;
+
+        let labelText = '';
+        if (node.id) {
+          const lbl = document.querySelector(`label[for="${CSS.escape(node.id)}"]`);
+          if (lbl) labelText = lbl.innerText || '';
+        }
+        if (!labelText) {
+          const parentLabel = node.closest('label');
+          if (parentLabel) labelText = parentLabel.innerText || '';
+        }
+        if (!labelText && node.parentElement) {
+          labelText = node.parentElement.innerText || '';
+        }
+        return {
+          question: `${labelText} ${node.placeholder || ''} ${node.name || ''}`.trim(),
+          type: node.type || 'text',
+        };
+      }, el);
+
+      if (!meta || !meta.question) continue;
+      const answer = await answerScreeningQuestion(meta.question, profile, job, { allowAi: true });
+      if (!answer) continue;
+
+      const valueToType = meta.type === 'number'
+        ? (answer.match(/\d+/)?.[0] || '')
+        : answer;
+      if (!valueToType) continue;
+
+      await el.click({ clickCount: 3 });
+      await el.type(valueToType, { delay: 15 });
+      answered++;
+    } catch { }
+  }
+  return answered;
 }
 
 async function submitApplicationForm(page, adapter) {
