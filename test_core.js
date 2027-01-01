@@ -4,6 +4,7 @@ import { buildCvHtml } from './apply/email.js';
 import { scoreJobMatch } from './ai/scorer.js';
 import { canAutoApplyJob } from './apply/engine.js';
 import { selectCvProfile } from './ai/cv-tailor.js';
+import { answerScreeningQuestionRule } from './apply/questions.js';
 
 test('buildCvHtml escapes HTML and formats SELECTED PROJECTS headings', () => {
   const cv = [
@@ -54,5 +55,12 @@ test('selectCvProfile matches wordpress, security, and fullstack roles', () => {
   assert.equal(selectCvProfile({ title: 'Senior WordPress Developer (PHP / MySQL)' }).key, 'wordpress');
   assert.equal(selectCvProfile({ title: 'Application Security Engineer', tags: ['OWASP'] }).key, 'security');
   assert.equal(selectCvProfile({ title: 'Full-Stack React & Node.js Engineer' }).key, 'fullstack');
+});
+
+test('answerScreeningQuestionRule answers common ATS screening questions', () => {
+  const profile = { personal: { github: 'https://github.com/Quadria07', portfolio: 'https://quadri-adebisi.vercel.app/' } };
+  assert.equal(answerScreeningQuestionRule('How many years of PHP experience do you have?', profile), '4');
+  assert.equal(answerScreeningQuestionRule('Please share 2 live WordPress websites', profile).includes('https://nitposun.org'), true);
+  assert.equal(answerScreeningQuestionRule('What is your notice period?', profile), 'Available immediately');
 });
 
