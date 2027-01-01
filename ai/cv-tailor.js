@@ -54,7 +54,12 @@ export function selectCvProfile(job, profile = getProfile()) {
 
 export async function tailorCV(job) {
   const profile = getProfile();
+  const selectedProfile = selectCvProfile(job, profile);
   const jobDescription = sanitiseText(job.description, 2000);
+
+  const profileGuidance = selectedProfile.headline
+    ? `\nROLE TRACK FOCUS (${selectedProfile.key.toUpperCase()}):\n- Use this headline under the candidate name: ${selectedProfile.headline}\n- Prioritise this focus: ${selectedProfile.focus}\n`
+    : '';
 
   const prompt = `You are an expert CV writer. Rewrite this candidate's CV to target the specific job below.
 
@@ -69,7 +74,7 @@ WRITING RULES - follow these exactly:
 - Reorder the skills section so the most relevant skills appear first
 - Use uppercase for section headings (PROFESSIONAL PROFILE, KEY ACHIEVEMENTS, TECHNICAL SKILLS, PROFESSIONAL EXPERIENCE, PROJECTS, EDUCATION, CERTIFICATIONS)
 - Keep all sections from the original CV complete. Do NOT truncate or cut off any section
-
+${profileGuidance}
 TARGET JOB:
 Title: ${sanitiseText(job.title, 100)}
 Company: ${sanitiseText(job.company, 100)}

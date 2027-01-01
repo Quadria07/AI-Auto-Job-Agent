@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildCvHtml } from './apply/email.js';
 import { scoreJobMatch } from './ai/scorer.js';
 import { canAutoApplyJob } from './apply/engine.js';
+import { selectCvProfile } from './ai/cv-tailor.js';
 
 test('buildCvHtml escapes HTML and formats SELECTED PROJECTS headings', () => {
   const cv = [
@@ -47,5 +48,11 @@ test('canAutoApplyJob handles email, ATS, and blocked Himalayas URLs', () => {
   assert.equal(canAutoApplyJob({ applyUrl: 'mailto:jobs@example.com' }), true);
   assert.equal(canAutoApplyJob({ applyUrl: 'https://boards.greenhouse.io/acme/jobs/1' }), true);
   assert.equal(canAutoApplyJob({ applyUrl: 'https://himalayas.app/jobs/123' }), false);
+});
+
+test('selectCvProfile matches wordpress, security, and fullstack roles', () => {
+  assert.equal(selectCvProfile({ title: 'Senior WordPress Developer (PHP / MySQL)' }).key, 'wordpress');
+  assert.equal(selectCvProfile({ title: 'Application Security Engineer', tags: ['OWASP'] }).key, 'security');
+  assert.equal(selectCvProfile({ title: 'Full-Stack React & Node.js Engineer' }).key, 'fullstack');
 });
 
