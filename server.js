@@ -310,7 +310,7 @@ const DASHBOARD_HTML = `
       </div>
       <div class="status-box">
         <div class="indicator"></div>
-        SYSTEM ACTIVE • DAEMON RUNNING
+        <span id="pipelineStatusText">SYSTEM ACTIVE • IDLE</span>
       </div>
     </header>
 
@@ -342,6 +342,7 @@ const DASHBOARD_HTML = `
     <div class="controls">
       <div class="nav-tabs">
         <button class="tab-btn active" id="btnPretty" onclick="switchView('pretty')">Pretty View</button>
+        <button class="tab-btn" id="btnApplied" onclick="switchView('applied')">Applied Jobs</button>
         <button class="tab-btn" id="btnJson" onclick="switchView('json')">JSON View</button>
       </div>
 
@@ -369,13 +370,37 @@ const DASHBOARD_HTML = `
       </table>
     </div>
 
+    <!-- Applied Jobs View -->
+    <div class="table-container" id="appliedView" style="display:none;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 140px;">Applied At</th>
+            <th>Role &amp; Company</th>
+            <th style="width: 90px;">Score</th>
+            <th style="width: 110px;">Method</th>
+            <th style="width: 140px;">Source</th>
+          </tr>
+        </thead>
+        <tbody id="appliedTableBody">
+          <tr><td colspan="5" style="text-align:center; padding:30px; color:var(--muted); font-family:'JetBrains Mono'">Loading applied jobs...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
     <!-- JSON View -->
     <pre id="jsonView">Loading raw JSON logs...</pre>
   </div>
 
   <script>
     let allLogs = [];
+    let allApplied = [];
     let currentView = 'pretty';
+
+    function safeHref(url) {
+      const s = String(url || '').trim();
+      return (s.startsWith('https://') || s.startsWith('http://') || s.startsWith('mailto:')) ? s : '#';
+    }
 
     function escHtml(val) {
       return String(val ?? '')
@@ -406,6 +431,58 @@ const DASHBOARD_HTML = `
       } catch (e) {
         console.error('Stats error:', e);
       }
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch('/api/status');
+        if (!res.ok) return;
+        const st = await res.json();
+        const el = document.getElementById('pipelineStatusText');
+        if (!el) return;
+        el.innerText = st.running
+          ? 'PIPELINE RUNNING • ' + String(st.phase || 'working').toUpperCase()
+          : 'SYSTEM ACTIVE • IDLE';
+      } catch (e) {
+        console.error('Status error:', e);
+      }
+    }
+
+    async function fetchApplied() {
+      try {
+        const res = await fetch('/api/applied');
+        if (!res.ok) return;
+        allApplied = await res.json();
+        renderApplied();
+      } catch (e) {
+        console.error('Applied error:', e);
+      }
+    }
+
+    function renderApplied() {
+      const tbody = document.getElementById('appliedTableBody');
+      if (!tbody) return;
+      if (!allApplied.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:30px; color:var(--muted); font-family:\'JetBrains Mono\'">No recorded applications yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = allApplied.map(a => {
+        const dateStr = a.appliedAt ? a.appliedAt.slice(0, 16).replace('T', ' ') : '--';
+        const scoreStr = typeof a.matchScore === 'number' ? a.matchScore + '%' : '--';
+        const href = escHtml(safeHref(a.applyUrl));
+        return \`
+          <tr>
+            <td class="time-cell">\${escHtml(dateStr)}</td>
+            <td>
+              <div style="font-weight:600">\${escHtml(a.title || 'Untitled')}</div>
+              <div class="details-box">\${escHtml(a.company || 'Direct Employer')} &bull; <a href="\${href}" target="_blank" rel="noopener noreferrer" style="color:var(--muted)">Posting</a></div>
+            </td>
+            <td><span class="tag tag-success">\${escHtml(scoreStr)}</span></td>
+            <td><span class="cat-tag">\${escHtml(a.applyMethod || 'webForm')}</span></td>
+            <td><span class="cat-tag">\${escHtml(a.source || '')}</span></td>
+          </tr>
+        \`;
+      }).join('');
     }
 
     async function fetchLogs() {
@@ -461,9 +538,12 @@ const DASHBOARD_HTML = `
     function switchView(view) {
       currentView = view;
       document.getElementById('btnPretty').classList.toggle('active', view === 'pretty');
+      document.getElementById('btnApplied').classList.toggle('active', view === 'applied');
       document.getElementById('btnJson').classList.toggle('active', view === 'json');
       document.getElementById('prettyView').style.display = view === 'pretty' ? 'block' : 'none';
+      document.getElementById('appliedView').style.display = view === 'applied' ? 'block' : 'none';
       document.getElementById('jsonView').style.display = view === 'json' ? 'block' : 'none';
+      if (view === 'applied') fetchApplied();
     }
 
     function filterLogs() {
@@ -485,10 +565,14 @@ const DASHBOARD_HTML = `
     }
 
     fetchStats();
+    fetchStatus();
     fetchLogs();
+    fetchApplied();
     setInterval(() => {
       fetchStats();
+      fetchStatus();
       fetchLogs();
+      if (currentView === 'applied') fetchApplied();
     }, 5000);
   </script>
 </body>
