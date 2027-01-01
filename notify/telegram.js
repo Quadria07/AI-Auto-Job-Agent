@@ -4,7 +4,7 @@
 
 import TelegramBot from 'node-telegram-bot-api';
 import { config } from '../config.js';
-import { updateJob, getTodayStats, getYesterdayStats } from '../data/store.js';
+import { updateJob, getTodayStats, getYesterdayStats, getAgentState, setAgentPaused } from '../data/store.js';
 
 let _bot = null;
 
@@ -12,7 +12,10 @@ export function getBot(options = {}) {
   if (!_bot) {
     const usePolling = options.polling !== undefined ? options.polling : false;
     _bot = new TelegramBot(config.telegramBotToken, { polling: usePolling });
-    if (usePolling) setupCallbackHandlers();
+    if (usePolling) {
+      setupCallbackHandlers();
+      setupCommandHandlers();
+    }
   }
   return _bot;
 }
@@ -105,6 +108,67 @@ function setupCallbackHandlers() {
       }
     } catch (err) {
       console.error('[Telegram Callback Error Handler]:', err.message);
+    }
+  });
+}
+
+function setupCommandHandlers() {
+  const bot = _bot;
+
+  bot.onText(/^\/(scan|stats|pause|resume|help)(?:@\w+)?$/i, async (msg, match) => {
+    if (!isAuthorised(msg.chat.id)) return;
+    const cmd = (match?.[1] || '').toLowerCase();
+
+    try {
+      if (cmd === 'help') {
+        await bot.sendMessage(
+          msg.chat.id,
+          'Commands:\n/scan - Start a job scan now\n/stats - Today\'s stats & status\n/pause - Pause scheduled scans\n/resume - Resume scheduled scans'
+        );
+        return;
+      }
+
+      if (cmd === 'pause') {
+        await setAgentPaused(true);
+        await bot.sendMessage(msg.chat.id, 'Agent paused. Scheduled and manual scans are disabled until /resume.');
+        return;
+      }
+
+      if (cmd === 'resume') {
+        await setAgentPaused(false);
+        await bot.sendMessage(msg.chat.id, 'Agent resumed. Scheduled scans are active again.');
+        return;
+      }
+
+      if (cmd === 'stats') {
+        const [stats, state] = await Promise.all([getTodayStats(), getAgentState()]);
+        const totalApplied = (stats.emailApplied || 0) + (stats.webFormApplied || 0);
+        await bot.sendMessage(
+          msg.chat.id,
+          `Today's Stats (${state.paused ? 'PAUSED' : 'ACTIVE'}):\n- Scanned: ${stats.totalScanned}\n- Matches (70%+): ${stats.highMatch}\n- Applied: ${totalApplied} (${stats.emailApplied} email, ${stats.webFormApplied} web)`
+        );
+        return;
+      }
+
+      if (cmd === 'scan') {
+        const { runScanCycle, getPipelineStatus } = await import('../scheduler.js');
+        const current = getPipelineStatus();
+        if (current.running) {
+          await bot.sendMessage(msg.chat.id, `Scan already in progress (${current.phase}).`);
+          return;
+        }
+        const state = await getAgentState();
+        if (state.paused) {
+          await bot.sendMessage(msg.chat.id, 'Agent is paused. Send /resume first to run a scan.');
+          return;
+        }
+        await bot.sendMessage(msg.chat.id, 'Starting job scan now...');
+        runScanCycle('telegram').catch(err => {
+          console.error('[Telegram /scan error]:', err.message);
+        });
+      }
+    } catch (err) {
+      console.error('[Telegram Command Error]:', err.message);
     }
   });
 }
