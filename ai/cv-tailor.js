@@ -36,6 +36,22 @@ async function callDeepSeek(messages, maxTokens = 3500) {
   return content.replace(/```markdown/gi, '').replace(/```/g, '').trim();
 }
 
+export function selectCvProfile(job, profile = getProfile()) {
+  const combined = `${job?.title || ''} ${job?.description || ''} ${(job?.tags || []).join(' ')}`.toLowerCase();
+  const profiles = profile?.cvProfiles || {};
+
+  if (/\b(wordpress|woocommerce|elementor|wp|php)\b/i.test(combined) && profiles.wordpress) {
+    return { key: 'wordpress', ...profiles.wordpress };
+  }
+  if (/\b(security|appsec|owasp|pentest|vulnerability|audit)\b/i.test(combined) && profiles.security) {
+    return { key: 'security', ...profiles.security };
+  }
+  if (profiles.fullstack) {
+    return { key: 'fullstack', ...profiles.fullstack };
+  }
+  return { key: 'default', headline: '', focus: '' };
+}
+
 export async function tailorCV(job) {
   const profile = getProfile();
   const jobDescription = sanitiseText(job.description, 2000);
