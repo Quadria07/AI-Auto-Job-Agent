@@ -11,6 +11,7 @@ const DATA_DIR = __dirname;
 
 const JOBS_DIR = path.join(DATA_DIR, 'jobs');
 const APPLIED_DIR = path.join(DATA_DIR, 'applied');
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const LEGACY_JOBS_FILE = path.join(DATA_DIR, 'jobs.json');
 const LEGACY_APPLIED_FILE = path.join(DATA_DIR, 'applied.json');
 
@@ -289,6 +290,24 @@ export async function getStatsForDate(targetDate) {
 
 export async function getTodayStats() {
   return getStatsForDate(new Date());
+}
+
+export async function getAgentState() {
+  await ensureDirs();
+  if (!existsSync(STATE_FILE)) return { paused: false, updatedAt: null };
+  try {
+    const parsed = JSON.parse(await readFile(STATE_FILE, 'utf8'));
+    return { paused: Boolean(parsed?.paused), updatedAt: parsed?.updatedAt || null };
+  } catch {
+    return { paused: false, updatedAt: null };
+  }
+}
+
+export async function setAgentPaused(paused) {
+  await ensureDirs();
+  const next = { paused: Boolean(paused), updatedAt: new Date().toISOString() };
+  await writeFile(STATE_FILE, JSON.stringify(next, null, 2), 'utf8');
+  return next;
 }
 
 export async function getYesterdayStats() {

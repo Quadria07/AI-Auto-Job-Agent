@@ -13,6 +13,7 @@ data/logs.json.migrated.bak
 data/jobs/
 data/applied/
 data/logs/
+data/state.json
 
 # Application outputs — generated files, can be large
 applications/

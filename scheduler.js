@@ -5,7 +5,7 @@ import cron from 'node-cron';
 import chalk from 'chalk';
 import { config } from './config.js';
 import { runAllScrapers } from './scrapers/index.js';
-import { getPendingJobs, updateJob, getHourlyApplyCount } from './data/store.js';
+import { getPendingJobs, updateJob, getHourlyApplyCount, getAgentState } from './data/store.js';
 import { scoreJobMatch } from './ai/scorer.js';
 import { sendApprovalRequest, sendAutoApplyNotification, sendManualApplyAlert } from './notify/telegram.js';
 import { sendMorningDigest } from './notify/telegram.js';
@@ -27,6 +27,10 @@ export function getPipelineStatus() {
 }
 
 export async function runScanCycle(triggerSource = 'manual') {
+  const state = await getAgentState();
+  if (state.paused) {
+    return { started: false, reason: 'Agent is paused' };
+  }
   if (pipelineState.running) {
     return { started: false, reason: 'Scan already in progress' };
   }
