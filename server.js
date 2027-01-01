@@ -7,7 +7,8 @@ import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getLogs, clearLogs, logEvent } from './logger.js';
-import { getTodayStats } from './data/store.js';
+import { getTodayStats, readApplied } from './data/store.js';
+import { getPipelineStatus, runScanCycle } from './scheduler.js';
 import { config } from './config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -58,26 +59,38 @@ app.get('/api/stats', requireDashboardAuth, async (req, res) => {
   }
 });
 
+app.get('/api/status', requireDashboardAuth, (req, res) => {
+  res.json(getPipelineStatus());
+});
+
+app.get('/api/applied', requireDashboardAuth, async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 500);
+    const items = await readApplied();
+    const sorted = [...items].sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
+    res.json(sorted.slice(0, limit));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/clear-logs', requireDashboardAuth, (req, res) => {
   clearLogs();
   res.json({ success: true, message: 'Logs cleared' });
 });
 
 app.post('/api/trigger-scan', requireDashboardAuth, async (req, res) => {
+  const status = getPipelineStatus();
+  if (status.running) {
+    return res.status(409).json({ success: false, message: `Scan already in progress (${status.phase})` });
+  }
+
   logEvent('INFO', 'SCAN', 'Manual scan triggered from Web Dashboard');
   res.json({ success: true, message: 'Job scan started' });
-  
-  try {
-    const { runAllScrapers } = await import('./scrapers/index.js');
-    const { processPendingJobs } = await import('./scheduler.js');
-    const { config } = await import('./config.js');
-    
-    runAllScrapers(config.platforms)
-      .then(() => processPendingJobs())
-      .catch(err => logEvent('ERROR', 'SCAN', `Manual scan failed: ${err.message}`));
-  } catch (e) {
-    console.error('Trigger scan err:', e);
-  }
+
+  runScanCycle('dashboard').catch(err => {
+    logEvent('ERROR', 'SCAN', `Manual scan failed: ${err.message}`);
+  });
 });
 
 // Serve Monochrome Zero-Radius Dashboard HTML
