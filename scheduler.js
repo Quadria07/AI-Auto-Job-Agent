@@ -13,6 +13,46 @@ import { applyToJob, canAutoApplyJob } from './apply/engine.js';
 
 import { logEvent } from './logger.js';
 
+const pipelineState = {
+  running: false,
+  phase: 'idle',
+  triggerSource: null,
+  startedAt: null,
+  lastCompletedAt: null,
+  lastError: null,
+};
+
+export function getPipelineStatus() {
+  return { ...pipelineState };
+}
+
+export async function runScanCycle(triggerSource = 'manual') {
+  if (pipelineState.running) {
+    return { started: false, reason: 'Scan already in progress' };
+  }
+
+  pipelineState.running = true;
+  pipelineState.phase = 'scraping';
+  pipelineState.triggerSource = triggerSource;
+  pipelineState.startedAt = new Date().toISOString();
+  pipelineState.lastError = null;
+
+  try {
+    await runAllScrapers(config.platforms);
+    pipelineState.phase = 'scoring';
+    await processPendingJobs();
+    pipelineState.lastCompletedAt = new Date().toISOString();
+    return { started: true };
+  } catch (err) {
+    pipelineState.lastError = err.message;
+    logEvent('ERROR', 'SCAN', `Scan cycle (${triggerSource}) failed: ${err.message}`);
+    throw err;
+  } finally {
+    pipelineState.running = false;
+    pipelineState.phase = 'idle';
+  }
+}
+
 function interleaveJobsBySource(jobs) {
   const bySource = {};
   for (const job of jobs) {
@@ -119,8 +159,9 @@ export function startScheduler() {
 
   cron.schedule(config.schedule.scanInterval, async () => {
     console.log(chalk.cyan('\n[Cron] Job scan starting...'));
-    await runAllScrapers(config.platforms);
-    await processPendingJobs();
+    await runScanCycle('cron').catch(err => {
+      console.error(chalk.red('[Cron] Scan failed:'), err.message);
+    });
   });
 
   cron.schedule(config.schedule.morningDigest, async () => {
