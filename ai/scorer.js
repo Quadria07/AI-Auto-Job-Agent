@@ -92,18 +92,32 @@ function checkLocationEligibility(job) {
 
   // Reject on-site/physical roles in Lagos, Abuja, Port Harcourt, or outside Osogbo/Osun State
   return { eligible: false, reason: 'On-site/physical role located outside candidate city (Òsogbo, Osun State)' };
-}function calculateLocalFallbackScore(jobTitle, jobDescription, jobTags) {
+}
+
+function calculateLocalFallbackScore(jobTitle, jobDescription, jobTags) {
   const combined = `${jobTitle} ${jobDescription} ${jobTags}`.toLowerCase();
-  
-  const STACK_KEYWORDS = [
-    'wordpress', 'php', 'fullstack', 'full-stack', 'web developer', 'web development',
-    'frontend', 'front-end', 'backend', 'back-end', 'react', 'javascript', 'typescript',
-    'node', 'css', 'html', 'security', 'elementor', 'woocommerce'
+
+  const STACK_PATTERNS = [
+    { kw: 'wordpress', re: /\bwordpress\b/i },
+    { kw: 'php', re: /\bphp\b/i },
+    { kw: 'fullstack', re: /\bfull[- ]?stack\b/i },
+    { kw: 'web developer', re: /\bweb develop(er|ment)\b/i },
+    { kw: 'frontend', re: /\bfront[- ]?end\b/i },
+    { kw: 'backend', re: /\bback[- ]?end\b/i },
+    { kw: 'react', re: /\breact(\.js)?\b/i },
+    { kw: 'javascript', re: /\bjavascript\b/i },
+    { kw: 'typescript', re: /\btypescript\b/i },
+    { kw: 'node', re: /\bnode(\.js)?\b/i },
+    { kw: 'css', re: /\bcss3?\b/i },
+    { kw: 'html', re: /\bhtml5?\b/i },
+    { kw: 'security', re: /\b(security|owasp)\b/i },
+    { kw: 'elementor', re: /\belementor\b/i },
+    { kw: 'woocommerce', re: /\bwoocommerce\b/i },
   ];
 
-  const matched = STACK_KEYWORDS.filter(kw => combined.includes(kw));
+  const matched = STACK_PATTERNS.filter(item => item.re.test(combined)).map(item => item.kw);
 
-  if (matched.length >= 2 || combined.includes('wordpress') || combined.includes('full-stack') || combined.includes('fullstack')) {
+  if (matched.length >= 2 || matched.includes('wordpress') || matched.includes('fullstack')) {
     return {
       score: matched.includes('wordpress') ? 95 : 85,
       reason: 'Matched target stack (local rule-based fallback engine)',
@@ -170,8 +184,16 @@ export async function scoreJobMatch(job) {
     /\bnurse\b/i, /\bofficer\b/i, /\bmaid\b/i, /\battendant\b/i, /\barchitect\b/i,
     /\bsupport engineer\b/i, /\bhelpdesk\b/i, /\banalyst\b/i, /\bexecutive\b/i,
     /\btechnician\b/i, /\btherapist\b/i, /\bclerk\b/i, /\bbuyer\b/i, /\bcopywriter\b/i,
-    /\bdriver\b/i, /\brecruiter\b/i, /\bsales\b/i, /\bacountant\b/i
+    /\bdriver\b/i, /\brecruiter\b/i, /\bsales\b/i, /\baccountant\b/i
   ];
+
+  if (NON_TECH_TITLE_PATTERNS.some(pat => pat.test(jobTitle))) {
+    return { score: 0, reason: 'Non-technical role filtered out', keyMatches: [], gaps: [] };
+  }
+
+  if (SPAM_TITLE_PATTERNS.some(pat => pat.test(jobTitle))) {
+    return { score: 0, reason: 'Spam or generic non-job listing filtered out', keyMatches: [], gaps: [] };
+  }
 
   const isDevRole = CORE_DEV_KEYWORDS.some(kw => kw.test(jobTitle));
   const isExplicitIrrelevant = IRRELEVANT_ROLE_PATTERNS.some(pat => pat.test(jobTitle));

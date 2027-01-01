@@ -3,10 +3,12 @@
 // Strictly monochrome, zero-radius executive design. Serves / and /logs with Pretty View & JSON View.
 
 import express from 'express';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getLogs, clearLogs, logEvent } from './logger.js';
-import { getTodayStats, readJobs } from './data/store.js';
+import { getTodayStats } from './data/store.js';
+import { config } from './config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -14,28 +16,54 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 
+// Optional bearer/query token auth when DASHBOARD_TOKEN is configured
+function requireDashboardAuth(req, res, next) {
+  const expected = process.env.DASHBOARD_TOKEN;
+  if (!expected) return next();
+
+  const authHeader = req.headers.authorization || '';
+  const provided = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : String(req.headers['x-dashboard-token'] || '');
+
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  return next();
+}
+
+app.get('/healthz', (req, res) => {
+  res.json({ status: 'ok' });
+});
+
 // API Endpoints
-app.get('/api/logs', (req, res) => {
-  const limit = parseInt(req.query.limit) || 200;
+app.get('/api/logs', requireDashboardAuth, (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
   const category = req.query.category || null;
   res.json(getLogs(limit, category));
 });
 
-app.get('/api/stats', async (req, res) => {
+app.get('/api/stats', requireDashboardAuth, async (req, res) => {
   try {
     const stats = await getTodayStats();
-    res.json(stats);
+    res.json({
+      ...stats,
+      platformCount: Array.isArray(config.platforms) ? config.platforms.length : 0,
+      limits: config.maxApplicationsPerDay || { email: 100, webForm: 60 },
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/clear-logs', (req, res) => {
+app.post('/api/clear-logs', requireDashboardAuth, (req, res) => {
   clearLogs();
   res.json({ success: true, message: 'Logs cleared' });
 });
 
-app.post('/api/trigger-scan', async (req, res) => {
+app.post('/api/trigger-scan', requireDashboardAuth, async (req, res) => {
   logEvent('INFO', 'SCAN', 'Manual scan triggered from Web Dashboard');
   res.json({ success: true, message: 'Job scan started' });
   
@@ -278,7 +306,7 @@ const DASHBOARD_HTML = `
       <div class="metric-card">
         <div class="metric-label">Total Scanned Jobs</div>
         <div class="metric-value" id="statScanned">0</div>
-        <div class="metric-sub">Across 7 Platforms</div>
+        <div class="metric-sub" id="statPlatforms">Across ${Array.isArray(config.platforms) ? config.platforms.length : 0} Platforms</div>
       </div>
       <div class="metric-card">
         <div class="metric-label">High Matches (≥70%)</div>
@@ -287,8 +315,8 @@ const DASHBOARD_HTML = `
       </div>
       <div class="metric-card">
         <div class="metric-label">Daily Apply Limit</div>
-        <div class="metric-value" id="statApplied">0 / 5</div>
-        <div class="metric-sub">2 Web Form • 3 Email</div>
+        <div class="metric-value" id="statApplied">0 / ${(config.maxApplicationsPerDay?.email || 100) + (config.maxApplicationsPerDay?.webForm || 60)}</div>
+        <div class="metric-sub" id="statAppliedBreakdown">0 Web Form • 0 Email</div>
       </div>
       <div class="metric-card">
         <div class="metric-label">Pending Approval</div>
@@ -336,14 +364,31 @@ const DASHBOARD_HTML = `
     let allLogs = [];
     let currentView = 'pretty';
 
+    function escHtml(val) {
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     async function fetchStats() {
       try {
         const res = await fetch('/api/stats');
+        if (!res.ok) return;
         const data = await res.json();
         document.getElementById('statScanned').innerText = data.totalScanned || 0;
         document.getElementById('statMatches').innerText = data.highMatch || 0;
-        const appliedTotal = (data.emailApplied || 0) + (data.webFormApplied || 0);
-        document.getElementById('statApplied').innerText = appliedTotal + ' / 5';
+        const emailApplied = data.emailApplied || 0;
+        const webFormApplied = data.webFormApplied || 0;
+        const appliedTotal = emailApplied + webFormApplied;
+        const totalLimit = (data.limits?.email || 100) + (data.limits?.webForm || 60);
+        document.getElementById('statApplied').innerText = appliedTotal + ' / ' + totalLimit;
+        document.getElementById('statAppliedBreakdown').innerText = webFormApplied + ' Web Form • ' + emailApplied + ' Email';
+        if (typeof data.platformCount === 'number') {
+          document.getElementById('statPlatforms').innerText = 'Across ' + data.platformCount + ' Platforms';
+        }
         document.getElementById('statQueued').innerText = data.queued || 0;
       } catch (e) {
         console.error('Stats error:', e);
@@ -380,16 +425,16 @@ const DASHBOARD_HTML = `
           if (l.level === 'ERROR') tagClass = 'tag-error';
 
           const detailsStr = Object.keys(l.details || {}).length 
-            ? \`<div class="details-box">\${JSON.stringify(l.details)}</div>\` 
+            ? \`<div class="details-box">\${escHtml(JSON.stringify(l.details))}</div>\` 
             : '';
 
           return \`
             <tr>
-              <td class="time-cell">\${time}</td>
-              <td><span class="tag \${tagClass}">\${l.level}</span></td>
-              <td><span class="cat-tag">\${l.category}</span></td>
+              <td class="time-cell">\${escHtml(time)}</td>
+              <td><span class="tag \${tagClass}">\${escHtml(l.level)}</span></td>
+              <td><span class="cat-tag">\${escHtml(l.category)}</span></td>
               <td>
-                <div style="font-weight:500">\${l.message}</div>
+                <div style="font-weight:500">\${escHtml(l.message)}</div>
                 \${detailsStr}
               </td>
             </tr>

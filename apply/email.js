@@ -6,7 +6,7 @@ import dns from 'dns';
 import nodemailer from 'nodemailer';
 import puppeteer from 'puppeteer';
 import { config } from '../config.js';
-import { mkdirSync } from 'fs';
+import { existsSync, mkdirSync } from 'fs';
 import path from 'path';
 
 try {
@@ -29,18 +29,19 @@ export async function generateCvPdf(cvText, outPath) {
   }
 
   const browser = await puppeteer.launch(launchOpts);
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'domcontentloaded' });
 
-  const page = await browser.newPage();
-  await page.setContent(html, { waitUntil: 'domcontentloaded' });
-
-  await page.pdf({
-    path: outPath,
-    format: 'A4',
-    printBackground: true,
-    margin: { top: '12mm', right: '15mm', bottom: '12mm', left: '15mm' },
-  });
-
-  await browser.close();
+    await page.pdf({
+      path: outPath,
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '12mm', right: '15mm', bottom: '12mm', left: '15mm' },
+    });
+  } finally {
+    await browser.close();
+  }
   return outPath;
 }
 
@@ -48,6 +49,9 @@ export function buildCvHtml(cvText) {
   const lines = cvText.split('\n');
   let bodyHtml = '';
   let inList = false;
+  let inProjects = false;
+  let projectNamePending = false;
+  let nameEmitted = false;
 
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i].trim();
@@ -58,8 +62,9 @@ export function buildCvHtml(cvText) {
     }
 
     // Name line (first non-empty line)
-    if (i === 0 || (i < 3 && line === line.toUpperCase() && line.length > 3 && !line.includes('|'))) {
+    if (!nameEmitted && (i === 0 || (i < 3 && line === line.toUpperCase() && line.length > 3 && !line.includes('|')))) {
       bodyHtml += `<div class="name">${escHtml(line)}</div>`;
+      nameEmitted = true;
       continue;
     }
 
@@ -81,7 +86,15 @@ export function buildCvHtml(cvText) {
     // Section headings (all caps, no punctuation at end)
     if (line === line.toUpperCase() && line.length > 3 && !line.startsWith('-') && !/\d/.test(line)) {
       if (inList) { bodyHtml += '</ul>'; inList = false; }
+      inProjects = line === 'SELECTED PROJECTS';
+      projectNamePending = inProjects;
       bodyHtml += `<div class="section-heading">${escHtml(line)}</div>`;
+      continue;
+    }
+
+    if (inProjects && projectNamePending) {
+      bodyHtml += `<div class="role-line">${escHtml(line)}</div>`;
+      projectNamePending = false;
       continue;
     }
 
@@ -89,6 +102,7 @@ export function buildCvHtml(cvText) {
     if (line.startsWith('- ')) {
       if (!inList) { bodyHtml += '<ul>'; inList = true; }
       bodyHtml += `<li>${escHtml(line.slice(2))}</li>`;
+      if (inProjects) projectNamePending = true;
       continue;
     }
 
@@ -102,6 +116,7 @@ export function buildCvHtml(cvText) {
     // Normal paragraph line
     if (inList) { bodyHtml += '</ul>'; inList = false; }
     bodyHtml += `<p>${escHtml(line)}</p>`;
+    if (inProjects) projectNamePending = true;
   }
 
   if (inList) bodyHtml += '</ul>';
@@ -227,8 +242,10 @@ export async function sendEmailApplication(job, cvText, coverLetterText, applyEm
     socketTimeout: 30000,
   });
 
-  console.log(`    Generating PDF for ${applyEmail}...`);
-  await generateCvPdf(cvText, cvPdfPath);
+  if (!cvPdfPath || !existsSync(cvPdfPath)) {
+    console.log(`    Generating PDF for ${applyEmail}...`);
+    await generateCvPdf(cvText, cvPdfPath);
+  }
 
   const mailOptions = {
     from: `Quadri Adebisi <${config.gmail.user}>`,

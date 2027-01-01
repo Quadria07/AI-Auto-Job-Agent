@@ -29,3 +29,9 @@ Thumbs.db
 
 # Engine backup
 apply/engine.js.bak
+
+# Personal CVs, cover letters, scratch scripts, and debug logs
+*.pdf
+data/cv/
+scratch/
+log.md

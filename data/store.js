@@ -133,12 +133,23 @@ export async function saveJobs(jobs) {
 }
 
 export async function updateJob(jobId, updates) {
-  const jobs = await readJobs();
-  const idx = jobs.findIndex(j => j.id === jobId);
-  if (idx !== -1) {
-    jobs[idx] = { ...jobs[idx], ...updates };
-    await saveJobs(jobs);
-    return jobs[idx];
+  await ensureDirs();
+  const files = (await readdir(JOBS_DIR))
+    .filter(f => f.startsWith('jobs-') && f.endsWith('.json'))
+    .sort()
+    .reverse();
+
+  for (const file of files) {
+    const filePath = path.join(JOBS_DIR, file);
+    try {
+      const jobs = JSON.parse((await readFile(filePath, 'utf8')) || '[]');
+      const idx = jobs.findIndex(j => j.id === jobId);
+      if (idx !== -1) {
+        jobs[idx] = { ...jobs[idx], ...updates };
+        await writeFile(filePath, JSON.stringify(jobs, null, 2), 'utf8');
+        return jobs[idx];
+      }
+    } catch { }
   }
   return null;
 }
@@ -237,10 +248,10 @@ export async function getHourlyApplyCount() {
 
 export async function getTodayApplyCount(method) {
   const applied = await readApplied();
-  const today = new Date().toDateString();
+  const today = getDateString();
   return applied.filter(a =>
     a.appliedAt && !isNaN(new Date(a.appliedAt).getTime()) &&
-    new Date(a.appliedAt).toDateString() === today &&
+    getDateString(a.appliedAt) === today &&
     (!method || a.applyMethod === method)
   ).length;
 }
@@ -248,16 +259,16 @@ export async function getTodayApplyCount(method) {
 export async function getStatsForDate(targetDate) {
   const applied = await readApplied();
   const jobs = await readJobs();
-  const dateStr = targetDate.toDateString();
+  const dateStr = getDateString(targetDate);
 
   const dayApplied = applied.filter(a =>
     a.appliedAt && !isNaN(new Date(a.appliedAt).getTime()) &&
-    new Date(a.appliedAt).toDateString() === dateStr
+    getDateString(a.appliedAt) === dateStr
   );
 
   const dayJobs = jobs.filter(j =>
     j.scrapedAt && !isNaN(new Date(j.scrapedAt).getTime()) &&
-    new Date(j.scrapedAt).toDateString() === dateStr
+    getDateString(j.scrapedAt) === dateStr
   );
 
   const dayHighMatches = dayJobs.filter(j => (j.matchScore || 0) >= 70);

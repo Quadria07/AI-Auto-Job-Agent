@@ -58,7 +58,7 @@ export function canAutoApplyJob(job) {
 
   // 2. Trust the scraper's applyMethod if it says webForm
   //    (WordPress Jobs scraper sets this only when it finds a real external URL)
-  if (method === 'webform' || method === 'web_form' || method === 'webForm') return true;
+  if (method === 'webform' || method === 'web_form') return true;
 
   // 3. Known ATS platforms that accept direct form submissions
   const DIRECT_ATS = [
@@ -218,7 +218,9 @@ async function prepareApplicationMaterials(job) {
   await generateCvPdf(cv.text, pdfPath);
 
   return { cv, coverLetter, pdfPath, appDir };
-}async function attemptAutoApply(job) {
+}
+
+async function attemptAutoApply(job) {
   let browser = null;
   const result = { applied: false, status: 'skipped_no_auto_apply', cvPath: '', coverLetterPath: '', adapter: 'generic' };
   
@@ -495,8 +497,11 @@ async function fillApplicationForm(page, cvText, coverLetterText, adapter) {
   ];
 
   let filled = 0;
+  let splitNameFilled = false;
   for (const field of fields) {
     if (!field.value) continue;
+    // Avoid overwriting first_name with full name via generic input[name*="name" i]
+    if (field.field === 'name' && splitNameFilled) continue;
     for (const selector of getFieldSelectors(adapter, field.field)) {
       try {
         const el = await page.$(selector);
@@ -504,6 +509,9 @@ async function fillApplicationForm(page, cvText, coverLetterText, adapter) {
           await el.click({ clickCount: 3 });
           await el.type(field.value, { delay: 20 });
           filled++;
+          if (field.field === 'firstName' || field.field === 'lastName') {
+            splitNameFilled = true;
+          }
           break;
         }
       } catch { }

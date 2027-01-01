@@ -82,7 +82,7 @@ function setupCallbackHandlers() {
             try {
               await bot.sendMessage(
                 message.chat.id,
-                `⚠️ *Could not auto-apply* to *${safe(job.title)}*\n\nThis job requires manual application on an external portal\. Tap the button above to open it\.`,
+                `⚠️ *Could not auto-apply* to *${safe(job.title)}*\n\nThis job requires manual application on an external portal. Tap the button above to open it.`,
                 { parse_mode: 'Markdown' }
               );
             } catch {}
@@ -125,17 +125,18 @@ Source: ${safe(job.source)}
 *Why you match:*
 ${job.matchReason ? safe(job.matchReason) : '_AI analysis pending_'}
 
-[View Job Posting](${job.applyUrl})
+[View Job Posting](${safeUrl(job.applyUrl)})
 
 _Tap Approve to auto-apply, Skip to ignore_
 `.trim();
 
+  const callbackId = String(job.id || '').slice(0, 56);
   const opts = {
     parse_mode: 'Markdown',
     reply_markup: {
       inline_keyboard: [[
-        { text: '[ Approve & Apply ]', callback_data: `approve:${job.id}` },
-        { text: '[ Skip ]', callback_data: `skip:${job.id}` },
+        { text: '[ Approve & Apply ]', callback_data: `approve:${callbackId}` },
+        { text: '[ Skip ]', callback_data: `skip:${callbackId}` },
       ]],
     },
   };
@@ -158,7 +159,7 @@ export async function sendAutoApplyNotification(job, success = true) {
 Company: ${safe(job.company || 'Direct Employer')}
 Source: ${safe(job.source)}
 Status: Applied automatically via Email / ATS Web Form.
-[View Job Posting](${job.applyUrl})
+[View Job Posting](${safeUrl(job.applyUrl)})
 `.trim();
 
   const opts = {
@@ -302,4 +303,8 @@ function esc(text) {
 function safe(text) {
   if (!text) return '';
   return String(text).replace(/[_*[\]()~`>#+\-=|{}.!\\]/g, '\\$&');
+}
+
+function safeUrl(url) {
+  return String(url || '').replace(/[()\\]/g, encodeURIComponent);
 }

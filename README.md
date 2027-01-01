@@ -38,7 +38,7 @@ An autonomous, production-ready AI agent that scans remote job feeds, tailors yo
    ```env
    DEEPSEEK_API_KEY=your_deepseek_key
    GMAIL_USER=quadriadebisi3@gmail.com
-   GMAIL_PASS=your_gmail_app_password
+   GMAIL_APP_PASSWORD=your_gmail_app_password
    TELEGRAM_BOT_TOKEN=your_telegram_bot_token
    TELEGRAM_CHAT_ID=your_telegram_chat_id
    ```
@@ -55,7 +55,7 @@ An autonomous, production-ready AI agent that scans remote job feeds, tailors yo
 
 ## Railway Cloud Deployment ☁️
 1. Connect your GitHub repository to [Railway.com](https://railway.com/).
-2. Add your environment variables (`DEEPSEEK_API_KEY`, `GMAIL_USER`, `GMAIL_PASS`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) in Railway project settings.
+2. Add your environment variables (`DEEPSEEK_API_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) in Railway project settings.
 3. Railway will automatically build the `Dockerfile` and run the background scheduler 24/7!
 
 ---
