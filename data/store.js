@@ -315,3 +315,15 @@ export async function getYesterdayStats() {
   yesterday.setDate(yesterday.getDate() - 1);
   return getStatsForDate(yesterday);
 }
+
+export function getFollowUpDueApplications(appliedItems, days = 7, nowMs = Date.now()) {
+  const minAgeMs = days * 24 * 60 * 60 * 1000;
+  const maxAgeMs = (days + 1) * 24 * 60 * 60 * 1000;
+  return (appliedItems || []).filter(item => {
+    if (!item?.appliedAt) return false;
+    const ts = new Date(item.appliedAt).getTime();
+    if (isNaN(ts)) return false;
+    const age = nowMs - ts;
+    return age >= minAgeMs && age < maxAgeMs;
+  });
+}

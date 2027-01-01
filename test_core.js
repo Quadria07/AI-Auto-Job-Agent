@@ -5,6 +5,7 @@ import { scoreJobMatch } from './ai/scorer.js';
 import { canAutoApplyJob } from './apply/engine.js';
 import { selectCvProfile } from './ai/cv-tailor.js';
 import { answerScreeningQuestionRule } from './apply/questions.js';
+import { getFollowUpDueApplications } from './data/store.js';
 
 test('buildCvHtml escapes HTML and formats SELECTED PROJECTS headings', () => {
   const cv = [
@@ -62,5 +63,21 @@ test('answerScreeningQuestionRule answers common ATS screening questions', () =>
   assert.equal(answerScreeningQuestionRule('How many years of PHP experience do you have?', profile), '4');
   assert.equal(answerScreeningQuestionRule('Please share 2 live WordPress websites', profile).includes('https://nitposun.org'), true);
   assert.equal(answerScreeningQuestionRule('What is your notice period?', profile), 'Available immediately');
+});
+
+test('getFollowUpDueApplications returns only 7-day-old applications', () => {
+  const now = Date.UTC(2027, 0, 10, 12, 0, 0);
+  const due = new Date(now - 7 * 24 * 60 * 60 * 1000 - 1000).toISOString();
+  const tooNew = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const tooOld = new Date(now - 10 * 24 * 60 * 60 * 1000).toISOString();
+
+  const res = getFollowUpDueApplications([
+    { title: 'Due Role', appliedAt: due },
+    { title: 'New Role', appliedAt: tooNew },
+    { title: 'Old Role', appliedAt: tooOld },
+  ], 7, now);
+
+  assert.equal(res.length, 1);
+  assert.equal(res[0].title, 'Due Role');
 });
 

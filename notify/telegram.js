@@ -4,7 +4,7 @@
 
 import TelegramBot from 'node-telegram-bot-api';
 import { config } from '../config.js';
-import { updateJob, getTodayStats, getYesterdayStats, getAgentState, setAgentPaused } from '../data/store.js';
+import { updateJob, getTodayStats, getYesterdayStats, getAgentState, setAgentPaused, readApplied, getFollowUpDueApplications } from '../data/store.js';
 
 let _bot = null;
 
@@ -315,6 +315,16 @@ export async function sendMorningDigest() {
     ? '\n⚠️ _No applications were sent yesterday \\— agent found no directly\\-appliable jobs\\._'
     : '';
 
+  const allApplied = await readApplied();
+  const followUps = getFollowUpDueApplications(allApplied, 7).slice(0, 5);
+  let followUpText = '';
+  if (followUps.length > 0) {
+    followUpText = '\n\n*Follow\\-Ups Due \\(7 Days\\):*\n';
+    followUpText += followUps.map((item, i) =>
+      `${i + 1}\\. *${esc(item.title)}* @ ${esc(item.company || 'Direct Employer')}`
+    ).join('\n');
+  }
+
   const message = `
 *Quadri Job Agent — ${esc(dateStr)}*
 \\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-\\-
@@ -323,7 +333,7 @@ Email applied:     ${stats.emailApplied}/${emailLimit}
 Web form applied:  ${stats.webFormApplied}/${webLimit}
 Total scanned:     ${stats.totalScanned} jobs
 Good matches:      ${stats.highMatch} jobs \\(70%\\+\\)
-${topMatchText}${appliedNote}
+${topMatchText}${appliedNote}${followUpText}
 
 _Next scan in ${esc(nextScanText)}\\._
 `.trim();
